@@ -1,0 +1,16 @@
+{
+  "name": "di",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --outfile=dist/out.js",
+    "start": "npm run build && node dist/out.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.21.4",
+    "typescript": "5.4.5"
+  }
+}
