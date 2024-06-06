@@ -1,6 +1,6 @@
 # di
 
-Simple dependency injection framework using the ES stage 3 decorators.
+Mini dependency injection framework using the ES stage 3 decorators.
 
 See the [src/index.ts](src/index.ts) for example usage and [src/dependency.ts](src/dependency.ts) for implementation.
 
