@@ -27,13 +27,8 @@ interface B {
 You define interface IDs
 
 ```ts
-interface A {
-  field: string;
-}
-
-interface B {
-  hello(): string;
-}
+const A = createInterfaceId<A>('A');
+const B = createInterfaceId<B>('B');
 ```
 
 You create implementations and decorate them
