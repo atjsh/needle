@@ -1,25 +1,25 @@
-export function Injectable(instanceId: string) {
-  return function <T extends Function>(value: T, { kind }: ClassDecoratorContext) {
+export type InterfaceId<T> = string & { __type: T };
+
+export const createInterfaceId = <T>(id: string): InterfaceId<T> => id as InterfaceId<T>;
+
+export type InnerTypesFromInterfaceIds<T extends InterfaceId<any>[]> = {
+  [K in keyof T]: T[K] extends InterfaceId<infer U> ? U : never;
+};
+
+export function Injectable<I, TDependencies extends InterfaceId<any>[]>(
+  id: InterfaceId<I>,
+  dependencies?: [...TDependencies],
+) {
+  return function <T extends { new (...args: InnerTypesFromInterfaceIds<TDependencies>): I }>(
+    constructor: T,
+    { kind }: ClassDecoratorContext,
+  ) {
     if (kind === 'class') {
-      (value as any).__instanceId = instanceId;
-      return value;
+      (constructor as any).__interfaceId = id;
+      (constructor as any).__dependencies = dependencies || [];
+      return constructor;
     }
-  };
-}
-
-// export function Injectable(instanceId: string) {
-//   return function (target: Function) {
-//     target.prototype.__instanceId = instanceId;
-//   };
-// }
-
-export function Inject(instanceId: string) {
-  return function (target: Object, propertyKey: string, parameterIndex: number) {
-    (target as any)[`__inject_${parameterIndex}`] = instanceId;
-    if (!(target as any)[`__dependencies`]) {
-      (target as any)[`__dependencies`] = [];
-    }
-    (target as any)[`__dependencies`].push(instanceId);
+    // TODO: should we throw exception if the kind is not 'class'?
   };
 }
 
@@ -27,22 +27,9 @@ export class Container {
   private instances = new Map<string, any>();
 
   init(...classes: Function[]) {
-    classes.forEach((cls) => {
-      console.log(cls.name);
-      console.log((cls as any).__dependencies);
-      // const instance = new cls();
-      // const instanceId = instance.__instanceId;
-      // this.instances.set(instanceId, instance);
-      //
-      // const injectIds = Object.keys(cls.prototype)
-      //   .filter(key => key.startsWith('__inject_'))
-      //   .map(key => cls.prototype[key]);
-      //
-      // injectIds.forEach((injectId, index) => {
-      //   const dependency = this.instances.get(injectId);
-      //   const propertyKey = `__inject_${index}`;
-      //   instance[propertyKey] = dependency;
-      // });
+    classes.forEach((cls: any) => {
+      console.log(cls.__interfaceId);
+      console.log(cls.__dependencies);
     });
   }
 

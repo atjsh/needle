@@ -46,11 +46,13 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
 var __privateMethod = (obj, member, method) => (__accessCheck(obj, member, "access private method"), method);
 
 // src/dependency.ts
-function Injectable(instanceId) {
-  return function(value, { kind }) {
+var createInterfaceId = (id) => id;
+function Injectable(id, dependencies) {
+  return function(constructor, { kind }) {
     if (kind === "class") {
-      value.__instanceId = instanceId;
-      return value;
+      constructor.__interfaceId = id;
+      constructor.__dependencies = dependencies || [];
+      return constructor;
     }
   };
 }
@@ -58,7 +60,7 @@ var Container = class {
   instances = /* @__PURE__ */ new Map();
   init(...classes) {
     classes.forEach((cls) => {
-      console.log(cls.name);
+      console.log(cls.__interfaceId);
       console.log(cls.__dependencies);
     });
   }
@@ -68,13 +70,29 @@ var Container = class {
 };
 
 // src/index.ts
+var A = createInterfaceId("A");
+var B = createInterfaceId("B");
+var C = createInterfaceId("C");
 var _AImpl_decorators, _init;
-_AImpl_decorators = [Injectable("A")];
+_AImpl_decorators = [Injectable(A)];
 var AImpl = class {
   field = "value";
 };
 _init = __decoratorStart(null);
 AImpl = __decorateElement(_init, 0, "AImpl", _AImpl_decorators, AImpl);
 __runInitializers(_init, 1, AImpl);
+var _BImpl_decorators, _init2;
+_BImpl_decorators = [Injectable(B, [A])];
+var BImpl = class {
+  #a;
+  field1 = "val2";
+  constructor(a) {
+    this.#a = a;
+  }
+};
+_init2 = __decoratorStart(null);
+BImpl = __decorateElement(_init2, 0, "BImpl", _BImpl_decorators, BImpl);
+__runInitializers(_init2, 1, BImpl);
 var container = new Container();
-container.init(AImpl);
+container.init(AImpl, BImpl);
+//# sourceMappingURL=out.js.map
