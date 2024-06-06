@@ -10,6 +10,14 @@ See the [src/index.ts](src/index.ts) for example usage and [src/dependency.ts](s
 - Works out-of-the-box with latest TypeScript and `esbuild`. No special build flags are necessary
 - Fully type safe - ensures that the decorated `Injectable` dependencies have correct type and constructor arguments match the dependences.
 
+
+## Try it out
+
+1. Check out this repository.
+1. Make sure you use `asdf` to install the local `nodejs` version.
+1. Install dependencies (`npm i`)
+1. Run the example from `index.ts` with `npm run start` 
+
 ## Basic usage
 
 You define your interfaces
