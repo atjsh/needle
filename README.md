@@ -71,3 +71,20 @@ Retrieve dependency and use it
 const b = container.get(B);
 console.log(b.hello());
 ```
+
+## Why didn't you decorate the constructor parameters
+
+Because you can't, the ES Stage 3 decorators don't support decorating method/function parameters.
+
+- [See stage 1 proposal for parameter decorators](https://docs.google.com/document/d/1Qpkqf_8NzAwfD8LdnqPjXAQ2wwh8BBUGynhn-ZlCWT0/edit#heading=h.t9k9f05noi8w)
+
+## How does it work under the hood
+
+- The most important implementation is the type juggling on the `Injectable` decorator. That is the part that makes this mini framework type safe.
+- The `Injectable` decorator adds `__interfaceId` and `__dependencies` attributes on the decorated class prototype.
+- The container initialization then works with strings and classes, not trying to be too typed. It assumes that if the `__interfaceId` attribute has been set on the prototype, the class was type safely decorated with `Injectable`.
+
+## More resources
+
+- [Decorator types for TypeScript](https://github.com/microsoft/TypeScript/pull/50820)
+- [Reference documentation](https://2ality.com/2022/10/javascript-decorators.html#example-friend-visibility)
