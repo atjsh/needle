@@ -66,8 +66,9 @@ describe('Container', () => {
         a = () => 'hello';
       }
 
-      // FIXME: this is a bad DX message, I want to include the class names as well, something like A is implemented by AImpl and AImpl2
-      expect(() => container.init(AImpl, AImpl2)).toThrow(/The following interface Ids were used multiple times 'A'/);
+      expect(() => container.init(AImpl, AImpl2)).toThrow(
+        /The following interface IDs were used multiple times 'A' \(classes: AImpl,AImpl2\)/,
+      );
     });
 
     it('detects missing dependencies', () => {

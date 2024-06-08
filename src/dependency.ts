@@ -1,3 +1,5 @@
+import { groupBy } from './group_by';
+
 export type InterfaceId<T> = string & { __type: T };
 
 /**
@@ -56,6 +58,7 @@ type ClassWithDependencies = { cls: WithConstructor; id: string; dependencies: s
 
 type Validator = (cwds: ClassWithDependencies[]) => void;
 
+/* ensures all classes have been decorated with @Injectable */
 const allClassesAreDecorated: Validator = (cwds) => {
   const undecorated = cwds.filter((cwd) => !cwd.id).map((cwd) => cwd.cls.name);
   if (undecorated.length) {
@@ -63,27 +66,31 @@ const allClassesAreDecorated: Validator = (cwds) => {
   }
 };
 
+/** ensures that only one interface ID implementation is present */
 const interfaceUsedOnlyOnce: Validator = (cwds) => {
-  const ids = cwds.map((c) => c.id);
-  const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
-  if (duplicateIds.length) {
-    throw new Error(`The following interface Ids were used multiple times '${duplicateIds}'`);
+  const groupedById = groupBy(cwds, (cwd) => cwd.id);
+  if (Object.entries(groupedById).every(([, groupedCwds]) => groupedCwds.length === 1)) {
+    return;
   }
+
+  const messages = Object.entries(groupedById).map(
+    ([id, groupedCwds]) => `'${id}' (classes: ${groupedCwds.map((cwd) => cwd.cls.name).join(',')})`,
+  );
+  throw new Error(`The following interface IDs were used multiple times ${messages.join(',')}`);
 };
 
+/** throws an error if any class depends on an interface that is not available */
 const dependenciesArePresent: Validator = (cwds) => {
   const allIds = new Set(cwds.map((cwd) => cwd.id));
-  const unmetDeps = cwds.filter((cwd) => !cwd.dependencies.every((d) => allIds.has(d)));
-  if (unmetDeps.length) {
-    throw new Error(
-      unmetDeps
-        .map(
-          (cwd) =>
-            `Class ${cwd.cls.name} (interface ${cwd.id}) depends on interfaces [${cwd.dependencies.filter((d) => !allIds.has(d))}] that weren't added to the init method.`,
-        )
-        .join('\n'),
-    );
+  const cwsWithUnmetDeps = cwds.filter((cwd) => !cwd.dependencies.every((d) => allIds.has(d)));
+  if (cwsWithUnmetDeps.length == 0) {
+    return;
   }
+  const messages = cwsWithUnmetDeps.map((cwd) => {
+    const unmetDeps = cwd.dependencies.filter((d) => !allIds.has(d));
+    return `Class ${cwd.cls.name} (interface ${cwd.id}) depends on interfaces [${unmetDeps}] that weren't added to the init method.`;
+  });
+  throw new Error(messages.join('\n'));
 };
 
 /**
@@ -104,12 +111,7 @@ export class Container {
       return { cls, id, dependencies };
     });
 
-    const validators: Validator[] = [
-      allClassesAreDecorated,
-      // For now, we don't support two implementations of the same interface
-      interfaceUsedOnlyOnce,
-      dependenciesArePresent,
-    ];
+    const validators: Validator[] = [allClassesAreDecorated, interfaceUsedOnlyOnce, dependenciesArePresent];
     validators.forEach((v) => v(classesWithDeps));
 
     // Index classes by their interface id
