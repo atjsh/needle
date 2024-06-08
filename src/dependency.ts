@@ -93,6 +93,38 @@ const dependenciesArePresent: Validator = (cwds) => {
   throw new Error(messages.join('\n'));
 };
 
+/** uses depth first search to find out if the classes have circular dependency */
+const noCircularDependencies: Validator = (cwds) => {
+  const visited = new Set<string>();
+  const inStack = new Set<string>();
+
+  const hasCircularDependency = (id: string): boolean => {
+    visited.add(id);
+    inStack.add(id);
+
+    const cwd = cwds.find((c) => c.id === id)!;
+
+    for (const dependencyId of cwd.dependencies) {
+      if (!visited.has(dependencyId)) {
+        if (hasCircularDependency(dependencyId)) {
+          return true;
+        }
+      } else if (inStack.has(dependencyId)) {
+        return true;
+      }
+    }
+
+    inStack.delete(id);
+    return false;
+  };
+
+  for (const cwd of cwds) {
+    if (hasCircularDependency(cwd.id)) {
+      throw new Error(`Circular dependency detected for interface '${cwd.id}' (class: ${cwd.cls.name}).`);
+    }
+  }
+};
+
 /**
  * Container is responsible for initializing a dependency tree.
  *
@@ -111,7 +143,12 @@ export class Container {
       return { cls, id, dependencies };
     });
 
-    const validators: Validator[] = [allClassesAreDecorated, interfaceUsedOnlyOnce, dependenciesArePresent];
+    const validators: Validator[] = [
+      allClassesAreDecorated,
+      interfaceUsedOnlyOnce,
+      dependenciesArePresent,
+      noCircularDependencies,
+    ];
     validators.forEach((v) => v(classesWithDeps));
 
     // Index classes by their interface id

@@ -82,6 +82,19 @@ describe('Container', () => {
 
       expect(() => container.init(AImpl2)).toThrow(/Classes \[AImpl2] are not decorated with @Injectable/);
     });
+
+    it('detects circular dependencies', () => {
+      @Injectable(A, [C])
+      class ACircular implements A {
+        a = () => 'hello';
+
+        constructor(c: C) {}
+      }
+
+      expect(() => container.init(ACircular, BImpl, CImpl)).toThrow(
+        /Circular dependency detected for interface 'A' \(class: ACircular\)./,
+      );
+    });
   });
 
   describe('get', () => {
