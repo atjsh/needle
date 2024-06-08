@@ -51,8 +51,40 @@ export function Injectable<I, TDependencies extends InterfaceId<unknown>[]>(
   };
 }
 
-type WithConstructor = { new (...args: any[]): any };
+type WithConstructor = { new (...args: any[]): any; name: string };
 type ClassWithDependencies = { cls: WithConstructor; id: string; dependencies: string[] };
+
+type Validator = (cwds: ClassWithDependencies[]) => void;
+
+const allClassesAreDecorated: Validator = (cwds) => {
+  const undecorated = cwds.filter((cwd) => !cwd.id).map((cwd) => cwd.cls.name);
+  if (undecorated.length) {
+    throw new Error(`Classes [${undecorated}] are not decorated with @Injectable.`);
+  }
+};
+
+const interfaceUsedOnlyOnce: Validator = (cwds) => {
+  const ids = cwds.map((c) => c.id);
+  const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
+  if (duplicateIds.length) {
+    throw new Error(`The following interface Ids were used multiple times '${duplicateIds}'`);
+  }
+};
+
+const dependenciesArePresent: Validator = (cwds) => {
+  const allIds = new Set(cwds.map((cwd) => cwd.id));
+  const unmetDeps = cwds.filter((cwd) => !cwd.dependencies.every((d) => allIds.has(d)));
+  if (unmetDeps.length) {
+    throw new Error(
+      unmetDeps
+        .map(
+          (cwd) =>
+            `Class ${cwd.cls.name} (interface ${cwd.id}) depends on interfaces [${cwd.dependencies.filter((d) => !allIds.has(d))}] that weren't added to the init method.`,
+        )
+        .join('\n'),
+    );
+  }
+};
 
 /**
  * Container is responsible for initializing a dependency tree.
@@ -65,63 +97,59 @@ export class Container {
   #classes = new Map<string, ClassWithDependencies>();
   #instances = new Map<string, any>();
 
-  init(...classes: (WithConstructor & { name: string })[]) {
-    // For now, we don't support two implementations of the same interface
-    const ids = classes.map((c: any) => c[ID_PROTO_KEY]);
-    const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
-    if (duplicateIds.length) {
-      throw new Error(`The following interface Ids were used multiple times ${duplicateIds}`);
-    }
-
-    // Index classes by their interface id
-    classes.forEach((cls: any) => {
+  init(...classes: WithConstructor[]) {
+    const classesWithDeps: ClassWithDependencies[] = classes.map((cls: any) => {
       const id = cls[ID_PROTO_KEY];
       const dependencies = cls[DEPS_PROTO_KEY];
+      return { cls, id, dependencies };
+    });
 
-      if (!id) {
-        throw new Error(`Class ${cls.name} has not been decorated with @Injectable decorator`);
-      }
-      this.#classes.set(id, { cls, id, dependencies });
+    const validators: Validator[] = [
+      allClassesAreDecorated,
+      // For now, we don't support two implementations of the same interface
+      interfaceUsedOnlyOnce,
+      dependenciesArePresent,
+    ];
+    validators.forEach((v) => v(classesWithDeps));
+
+    // Index classes by their interface id
+    classesWithDeps.forEach((cwd) => {
+      this.#classes.set(cwd.id, cwd);
     });
 
     // Topological sort
     const visited = new Set<string>();
-    const sortedDependencies: ClassWithDependencies[] = [];
+    const sortedClasses: ClassWithDependencies[] = [];
     // this first goes recurses through all dependencies and only then it adds the dependency from the argument
     // on the sack. Ensuring sorting where earlier dependencies are dependent on later.
     const topologicalSort = (interfaceId: string) => {
-      const dependency = this.#classes.get(interfaceId)!;
+      const cwd = this.#classes.get(interfaceId)!;
       if (visited.has(interfaceId)) {
         return;
       }
 
-      for (const d of dependency.dependencies || []) {
+      for (const d of cwd.dependencies || []) {
         topologicalSort(d);
       }
-      sortedDependencies.push(dependency);
+      sortedClasses.push(cwd);
       visited.add(interfaceId);
     };
+
     for (const id of this.#classes.keys()) {
       topologicalSort(id);
     }
 
     // Create instances in topological order
-    for (const d of sortedDependencies) {
-      const missingDeps = d.dependencies.filter((dependencyId) => !this.#instances.has(dependencyId));
-      if (missingDeps.length) {
-        throw new Error(
-          `Class ${d.cls.name} (interface ${d.id}) relies on dependencies ${missingDeps} that missing in the container. ~dd those dependencies to fix this error.`,
-        );
-      }
-      const args = d.dependencies.map((dependencyId) => this.#instances.get(dependencyId));
-      const instance = new d.cls(...args);
-      this.#instances.set(d.id, instance);
+    for (const cwd of sortedClasses) {
+      const args = cwd.dependencies.map((dependencyId) => this.#instances.get(dependencyId));
+      const instance = new cwd.cls(...args);
+      this.#instances.set(cwd.id, instance);
     }
   }
 
   get<T>(id: InterfaceId<T>): T {
     if (!this.#instances.has(id)) {
-      throw new Error(`Instance for interface ${id} is not in the container.`);
+      throw new Error(`Instance for interface '${id}' is not in the container.`);
     }
     return this.#instances.get(id) as T;
   }
