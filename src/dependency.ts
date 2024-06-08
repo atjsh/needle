@@ -162,16 +162,16 @@ export class Container {
     // this first goes recurses through all dependencies and only then it adds the dependency from the argument
     // on the sack. Ensuring sorting where earlier dependencies are dependent on later.
     const topologicalSort = (interfaceId: string) => {
-      const cwd = this.#classes.get(interfaceId)!;
       if (visited.has(interfaceId)) {
         return;
       }
+      visited.add(interfaceId);
 
+      const cwd = this.#classes.get(interfaceId)!;
       for (const d of cwd.dependencies || []) {
         topologicalSort(d);
       }
       sortedClasses.push(cwd);
-      visited.add(interfaceId);
     };
 
     for (const id of this.#classes.keys()) {
