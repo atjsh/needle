@@ -95,21 +95,18 @@ const dependenciesArePresent: Validator = (cwds) => {
 
 /** uses depth first search to find out if the classes have circular dependency */
 const noCircularDependencies: Validator = (cwds) => {
-  const visited = new Set<string>();
   const inStack = new Set<string>();
 
   const hasCircularDependency = (id: string): boolean => {
-    visited.add(id);
+    if (inStack.has(id)) {
+      return true;
+    }
     inStack.add(id);
 
     const cwd = cwds.find((c) => c.id === id)!;
 
     for (const dependencyId of cwd.dependencies) {
-      if (!visited.has(dependencyId)) {
-        if (hasCircularDependency(dependencyId)) {
-          return true;
-        }
-      } else if (inStack.has(dependencyId)) {
+      if (hasCircularDependency(dependencyId)) {
         return true;
       }
     }
@@ -120,7 +117,9 @@ const noCircularDependencies: Validator = (cwds) => {
 
   for (const cwd of cwds) {
     if (hasCircularDependency(cwd.id)) {
-      throw new Error(`Circular dependency detected for interface '${cwd.id}' (class: ${cwd.cls.name}).`);
+      throw new Error(
+        `Circular dependency detected between interfaces (${Array.from(inStack)}), starting with '${cwd.id}' (class: ${cwd.cls.name}).`,
+      );
     }
   }
 };

@@ -92,7 +92,7 @@ describe('Container', () => {
       }
 
       expect(() => container.init(ACircular, BImpl, CImpl)).toThrow(
-        /Circular dependency detected for interface 'A' \(class: ACircular\)./,
+        /Circular dependency detected between interfaces \(A,C\), starting with 'A' \(class: ACircular\)./,
       );
     });
   });
