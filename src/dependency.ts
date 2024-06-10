@@ -55,10 +55,12 @@ export function Injectable<I, TDependencies extends InterfaceId<unknown>[]>(
       injectableMetadata.set(constructor, { id, dependencies: dependencies || [] });
       return constructor;
     }
-    // TODO: should we throw exception if the kind is not 'class'?
+    throw new Error('Decorator called ');
   };
 }
 
+// new (...args: any[]): any is actually how TS defines type of a class
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WithConstructor = { new (...args: any[]): any; name: string };
 type ClassWithDependencies = { cls: WithConstructor; id: string; dependencies: string[] };
 
@@ -101,7 +103,8 @@ const noCircularDependencies: Validator = (cwds) => {
     }
     inStack.add(id);
 
-    const cwd = cwds.find((c) => c.id === id)!;
+    const cwd = cwds.find((c) => c.id === id);
+    if (!cwd) throw new Error(`assertion error: dependency ID missing ${id}`);
 
     for (const dependencyId of cwd.dependencies) {
       if (hasCircularDependency(dependencyId)) {
@@ -135,7 +138,8 @@ const sortDependencies = (classes: Map<string, ClassWithDependencies>): ClassWit
     }
     visited.add(interfaceId);
 
-    const cwd = classes.get(interfaceId)!;
+    const cwd = classes.get(interfaceId);
+    if (!cwd) throw new Error(`assertion error: class with id ${interfaceId} is missing`);
     for (const d of cwd.dependencies || []) {
       topologicalSort(d);
     }
@@ -158,7 +162,7 @@ const sortDependencies = (classes: Map<string, ClassWithDependencies>): ClassWit
  */
 export class Container {
   #classes = new Map<string, ClassWithDependencies>();
-  #instances = new Map<string, any>();
+  #instances = new Map<string, unknown>();
 
   init(...classes: WithConstructor[]) {
     // ensure all classes have been decorated with @Injectable
@@ -167,7 +171,9 @@ export class Container {
       throw new Error(`Classes [${undecorated}] are not decorated with @Injectable.`);
     }
 
-    const classesWithDeps: ClassWithDependencies[] = classes.map((cls: any) => {
+    const classesWithDeps: ClassWithDependencies[] = classes.map((cls) => {
+      // we verified just above that all classes are present in the metadata map
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const { id, dependencies } = injectableMetadata.get(cls)!;
       return { cls, id, dependencies };
     });
