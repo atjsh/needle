@@ -123,6 +123,33 @@ const noCircularDependencies: Validator = (cwds) => {
 };
 
 /**
+ * Topological sort of the dependencies - returns array of classes. The classes should be initialized in order given by the array.
+ * https://en.wikipedia.org/wiki/Topological_sorting
+ */
+const sortDependencies = (classes: Map<string, ClassWithDependencies>): ClassWithDependencies[] => {
+  const visited = new Set<string>();
+  const sortedClasses: ClassWithDependencies[] = [];
+  const topologicalSort = (interfaceId: string) => {
+    if (visited.has(interfaceId)) {
+      return;
+    }
+    visited.add(interfaceId);
+
+    const cwd = classes.get(interfaceId)!;
+    for (const d of cwd.dependencies || []) {
+      topologicalSort(d);
+    }
+    sortedClasses.push(cwd);
+  };
+
+  for (const id of classes.keys()) {
+    topologicalSort(id);
+  }
+
+  return sortedClasses;
+};
+
+/**
  * Container is responsible for initializing a dependency tree.
  *
  * It receives a list of classes decorated with the `@Injectable` decorator
@@ -153,30 +180,8 @@ export class Container {
       this.#classes.set(cwd.id, cwd);
     });
 
-    // Topological sort
-    const visited = new Set<string>();
-    const sortedClasses: ClassWithDependencies[] = [];
-    // this first goes recurses through all dependencies and only then it adds the dependency from the argument
-    // on the sack. Ensuring sorting where earlier dependencies are dependent on later.
-    const topologicalSort = (interfaceId: string) => {
-      if (visited.has(interfaceId)) {
-        return;
-      }
-      visited.add(interfaceId);
-
-      const cwd = this.#classes.get(interfaceId)!;
-      for (const d of cwd.dependencies || []) {
-        topologicalSort(d);
-      }
-      sortedClasses.push(cwd);
-    };
-
-    for (const id of this.#classes.keys()) {
-      topologicalSort(id);
-    }
-
     // Create instances in topological order
-    for (const cwd of sortedClasses) {
+    for (const cwd of sortDependencies(this.#classes)) {
       const args = cwd.dependencies.map((dependencyId) => this.#instances.get(dependencyId));
       const instance = new cwd.cls(...args);
       this.#instances.set(cwd.id, instance);
