@@ -21,8 +21,15 @@ type UnwrapInterfaceIds<T extends InterfaceId<unknown>[]> = {
   [K in keyof T]: T[K] extends InterfaceId<infer U> ? U : never;
 };
 
-const ID_PROTO_KEY = '__interfaceId';
-const DEPS_PROTO_KEY = `__dependencies`;
+interface Metadata {
+  id: string;
+  dependencies: string[];
+}
+
+/**
+ * Here we store the id and dependencies for all classes decorated with @Injectable
+ */
+const injectableMetadata = new WeakMap<object, Metadata>();
 
 /**
  * Decorate your class with @Injectable(id, dependencies)
@@ -45,8 +52,7 @@ export function Injectable<I, TDependencies extends InterfaceId<unknown>[]>(
     { kind }: ClassDecoratorContext,
   ) {
     if (kind === 'class') {
-      (constructor as any)[ID_PROTO_KEY] = id;
-      (constructor as any)[DEPS_PROTO_KEY] = dependencies || [];
+      injectableMetadata.set(constructor, { id, dependencies: dependencies || [] });
       return constructor;
     }
     // TODO: should we throw exception if the kind is not 'class'?
@@ -57,14 +63,6 @@ type WithConstructor = { new (...args: any[]): any; name: string };
 type ClassWithDependencies = { cls: WithConstructor; id: string; dependencies: string[] };
 
 type Validator = (cwds: ClassWithDependencies[]) => void;
-
-/* ensures all classes have been decorated with @Injectable */
-const allClassesAreDecorated: Validator = (cwds) => {
-  const undecorated = cwds.filter((cwd) => !cwd.id).map((cwd) => cwd.cls.name);
-  if (undecorated.length) {
-    throw new Error(`Classes [${undecorated}] are not decorated with @Injectable.`);
-  }
-};
 
 /** ensures that only one interface ID implementation is present */
 const interfaceUsedOnlyOnce: Validator = (cwds) => {
@@ -136,18 +134,18 @@ export class Container {
   #instances = new Map<string, any>();
 
   init(...classes: WithConstructor[]) {
+    // ensure all classes have been decorated with @Injectable
+    const undecorated = classes.filter((c) => !injectableMetadata.has(c)).map((c) => c.name);
+    if (undecorated.length) {
+      throw new Error(`Classes [${undecorated}] are not decorated with @Injectable.`);
+    }
+
     const classesWithDeps: ClassWithDependencies[] = classes.map((cls: any) => {
-      const id = cls[ID_PROTO_KEY];
-      const dependencies = cls[DEPS_PROTO_KEY];
+      const { id, dependencies } = injectableMetadata.get(cls)!;
       return { cls, id, dependencies };
     });
 
-    const validators: Validator[] = [
-      allClassesAreDecorated,
-      interfaceUsedOnlyOnce,
-      dependenciesArePresent,
-      noCircularDependencies,
-    ];
+    const validators: Validator[] = [interfaceUsedOnlyOnce, dependenciesArePresent, noCircularDependencies];
     validators.forEach((v) => v(classesWithDeps));
 
     // Index classes by their interface id
