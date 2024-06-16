@@ -1,14 +1,18 @@
 import { groupBy } from './group_by';
 
+/**
+ * This is a branded type for the type T, it associates a string with the type so we
+ * can refer to the T type at runtime.
+ */
 export type InterfaceId<T> = string & { __type: T };
 
+const getRandomString = () => Math.random().toString(36).substring(2, 15);
 /**
  * Creates a runtime identifier of an interface used for dependency injection.
  *
- * The identifier has to be unique across the whole system.
+ * Every call to this function produces unique identifier, you can't call this method twice for the same Type!
  */
-// TODO maybe we can add a random string to the ID to ensure uniqueness
-export const createInterfaceId = <T>(id: string): InterfaceId<T> => id as InterfaceId<T>;
+export const createInterfaceId = <T>(id: string): InterfaceId<T> => `${id}-${getRandomString()}` as InterfaceId<T>;
 
 /*
  * Takes an array of InterfaceIDs with unknown type and turn them into an array of the types that the InterfaceIds wrap
@@ -55,7 +59,7 @@ export function Injectable<I, TDependencies extends InterfaceId<unknown>[]>(
       injectableMetadata.set(constructor, { id, dependencies: dependencies || [] });
       return constructor;
     }
-    throw new Error('Decorator called ');
+    throw new Error('Injectable decorator can only be used on a class.');
   };
 }
 
@@ -64,37 +68,46 @@ export function Injectable<I, TDependencies extends InterfaceId<unknown>[]>(
 type WithConstructor = { new (...args: any[]): any; name: string };
 type ClassWithDependencies = { cls: WithConstructor; id: string; dependencies: string[] };
 
-type Validator = (cwds: ClassWithDependencies[]) => void;
+type Validator = (cwds: ClassWithDependencies[], instanceIds: string[]) => void;
+
+const sanitizeId = (idWithRandom: string) => idWithRandom.replace(/-[^-]+$/, '');
 
 /** ensures that only one interface ID implementation is present */
-const interfaceUsedOnlyOnce: Validator = (cwds) => {
+const interfaceUsedOnlyOnce: Validator = (cwds, instanceIds) => {
+  const clashingWithExistingInstance = cwds.filter((cwd) => instanceIds.includes(cwd.id));
+  if (clashingWithExistingInstance.length > 0) {
+    throw new Error(
+      `The following classes are clashing (have duplicate ID) with instances already present in the container: ${clashingWithExistingInstance.map((cwd) => cwd.cls.name)}`,
+    );
+  }
+
   const groupedById = groupBy(cwds, (cwd) => cwd.id);
-  if (Object.entries(groupedById).every(([, groupedCwds]) => groupedCwds.length === 1)) {
+  if (Object.values(groupedById).every((groupedCwds) => groupedCwds.length === 1)) {
     return;
   }
 
   const messages = Object.entries(groupedById).map(
-    ([id, groupedCwds]) => `'${id}' (classes: ${groupedCwds.map((cwd) => cwd.cls.name).join(',')})`,
+    ([id, groupedCwds]) => `'${sanitizeId(id)}' (classes: ${groupedCwds.map((cwd) => cwd.cls.name).join(',')})`,
   );
   throw new Error(`The following interface IDs were used multiple times ${messages.join(',')}`);
 };
 
 /** throws an error if any class depends on an interface that is not available */
-const dependenciesArePresent: Validator = (cwds) => {
-  const allIds = new Set(cwds.map((cwd) => cwd.id));
+const dependenciesArePresent: Validator = (cwds, instanceIds) => {
+  const allIds = new Set([...cwds.map((cwd) => cwd.id), ...instanceIds]);
   const cwsWithUnmetDeps = cwds.filter((cwd) => !cwd.dependencies.every((d) => allIds.has(d)));
   if (cwsWithUnmetDeps.length == 0) {
     return;
   }
   const messages = cwsWithUnmetDeps.map((cwd) => {
-    const unmetDeps = cwd.dependencies.filter((d) => !allIds.has(d));
-    return `Class ${cwd.cls.name} (interface ${cwd.id}) depends on interfaces [${unmetDeps}] that weren't added to the init method.`;
+    const unmetDeps = cwd.dependencies.filter((d) => !allIds.has(d)).map(sanitizeId);
+    return `Class ${cwd.cls.name} (interface ${sanitizeId(cwd.id)}) depends on interfaces [${unmetDeps}] that weren't added to the init method.`;
   });
   throw new Error(messages.join('\n'));
 };
 
 /** uses depth first search to find out if the classes have circular dependency */
-const noCircularDependencies: Validator = (cwds) => {
+const noCircularDependencies: Validator = (cwds, instanceIds) => {
   const inStack = new Set<string>();
 
   const hasCircularDependency = (id: string): boolean => {
@@ -104,7 +117,13 @@ const noCircularDependencies: Validator = (cwds) => {
     inStack.add(id);
 
     const cwd = cwds.find((c) => c.id === id);
-    if (!cwd) throw new Error(`assertion error: dependency ID missing ${id}`);
+
+    // we reference existing instance, there won't be circular dependency past this one because instances don't have any dependencies
+    if (!cwd && instanceIds.includes(id)) {
+      return false;
+    }
+
+    if (!cwd) throw new Error(`assertion error: dependency ID missing ${sanitizeId(id)}`);
 
     for (const dependencyId of cwd.dependencies) {
       if (hasCircularDependency(dependencyId)) {
@@ -119,7 +138,7 @@ const noCircularDependencies: Validator = (cwds) => {
   for (const cwd of cwds) {
     if (hasCircularDependency(cwd.id)) {
       throw new Error(
-        `Circular dependency detected between interfaces (${Array.from(inStack)}), starting with '${cwd.id}' (class: ${cwd.cls.name}).`,
+        `Circular dependency detected between interfaces (${Array.from(inStack).map(sanitizeId)}), starting with '${sanitizeId(cwd.id)}' (class: ${cwd.cls.name}).`,
       );
     }
   }
@@ -139,7 +158,10 @@ const sortDependencies = (classes: Map<string, ClassWithDependencies>): ClassWit
     visited.add(interfaceId);
 
     const cwd = classes.get(interfaceId);
-    if (!cwd) throw new Error(`assertion error: class with id ${interfaceId} is missing`);
+    if (!cwd) {
+      // the instance for this ID is already initiated
+      return;
+    }
     for (const d of cwd.dependencies || []) {
       topologicalSort(d);
     }
@@ -154,6 +176,19 @@ const sortDependencies = (classes: Map<string, ClassWithDependencies>): ClassWit
 };
 
 /**
+ * Helper type used by the brandInstance function to ensure that all container.addInstances parameters are branded
+ */
+export type BrandedInstance<T extends object> = T;
+
+/**
+ * use brandInstance to be able to pass this instance to the container.addInstances method
+ */
+export const brandInstance = <T extends object>(id: InterfaceId<T>, instance: T): BrandedInstance<T> => {
+  injectableMetadata.set(instance, { id, dependencies: [] });
+  return instance;
+};
+
+/**
  * Container is responsible for initializing a dependency tree.
  *
  * It receives a list of classes decorated with the `@Injectable` decorator
@@ -164,6 +199,32 @@ export class Container {
   #classes = new Map<string, ClassWithDependencies>();
   #instances = new Map<string, unknown>();
 
+  /**
+   * addInstances allows you to add pre-initialized objects to the container.
+   * This is useful when you want to keep mandatory parameters in class' constructor (e.g. some runtime objects like server connection).
+   * addInstances accepts a list of any objects that have been "branded" by the `brandInstance` method
+   */
+  addInstances(...instances: BrandedInstance<object>[]) {
+    for (const instance of instances) {
+      const metadata = injectableMetadata.get(instance);
+      if (!metadata) {
+        throw new Error(
+          'assertion error: addInstance invoked without branded object, make sure all arguments are branded with `brandInstance`',
+        );
+      }
+      if (this.#instances.has(metadata.id)) {
+        throw new Error(
+          `you are trying to add instance for interfaceId ${metadata.id}, but instance with this ID is already in the container.`,
+        );
+      }
+      this.#instances.set(metadata.id, instance);
+    }
+  }
+
+  /**
+   * init accepts list of classes, validates that they can be managed by the container
+   * and then initialized them in such order that dependencies of a class are initialized before the class
+   */
   init(...classes: WithConstructor[]) {
     // ensure all classes have been decorated with @Injectable
     const undecorated = classes.filter((c) => !injectableMetadata.has(c)).map((c) => c.name);
@@ -179,7 +240,7 @@ export class Container {
     });
 
     const validators: Validator[] = [interfaceUsedOnlyOnce, dependenciesArePresent, noCircularDependencies];
-    validators.forEach((v) => v(classesWithDeps));
+    validators.forEach((v) => v(classesWithDeps, Array.from(this.#instances.keys())));
 
     // Index classes by their interface id
     classesWithDeps.forEach((cwd) => {
@@ -195,9 +256,10 @@ export class Container {
   }
 
   get<T>(id: InterfaceId<T>): T {
-    if (!this.#instances.has(id)) {
-      throw new Error(`Instance for interface '${id}' is not in the container.`);
+    const instance = this.#instances.get(id);
+    if (!instance) {
+      throw new Error(`Instance for interface '${sanitizeId(id)}' is not in the container.`);
     }
-    return this.#instances.get(id) as T;
+    return instance as T;
   }
 }

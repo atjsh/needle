@@ -1,4 +1,4 @@
-import { Container, Injectable, createInterfaceId } from './dependency';
+import { BrandedInstance, Container, Injectable, brandInstance, createInterfaceId } from './dependency';
 
 describe('Container', () => {
   interface A {
@@ -52,6 +52,30 @@ describe('Container', () => {
     container = new Container();
   });
 
+  describe('addInstances', () => {
+    const O = createInterfaceId<object>('object');
+
+    it('fails if the instance is not branded', () => {
+      expect(() => container.addInstances({ say: 'hello' } as BrandedInstance<object>)).toThrow(
+        /invoked without branded object/,
+      );
+    });
+
+    it('fails if the instance is already present', () => {
+      const a = brandInstance(O, { a: 'a' });
+      const b = brandInstance(O, { b: 'b' });
+      expect(() => container.addInstances(a, b)).toThrow(/this ID is already in the container/);
+    });
+
+    it('adds instance', () => {
+      const instance = { a: 'a' };
+      const a = brandInstance(O, instance);
+      container.addInstances(a);
+
+      expect(container.get(O)).toBe(instance);
+    });
+  });
+
   describe('init', () => {
     it('can initialize three instances A,B,C', () => {
       container.init(AImpl, BImpl, CImpl);
@@ -71,8 +95,25 @@ describe('Container', () => {
       );
     });
 
+    it('detects duplicate id with pre-existing instance', () => {
+      const aInstance = new AImpl();
+      const a = brandInstance(A, aInstance);
+      container.addInstances(a);
+      expect(() => container.init(AImpl)).toThrow(/classes are clashing/);
+    });
+
     it('detects missing dependencies', () => {
       expect(() => container.init(BImpl)).toThrow(/Class BImpl \(interface B\) depends on interfaces \[A]/);
+    });
+
+    it('it uses existing instances as dependencies', () => {
+      const aInstance = new AImpl();
+      const a = brandInstance(A, aInstance);
+      container.addInstances(a);
+
+      container.init(BImpl);
+
+      expect(container.get(B).b()).toBe('B(a)');
     });
 
     it("detects classes what aren't decorated with @Injectable", () => {
@@ -88,7 +129,9 @@ describe('Container', () => {
       class ACircular implements A {
         a = () => 'hello';
 
-        constructor(c: C) {}
+        constructor(c: C) {
+          c;
+        }
       }
 
       expect(() => container.init(ACircular, BImpl, CImpl)).toThrow(
