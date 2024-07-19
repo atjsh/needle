@@ -1,4 +1,4 @@
-# di
+# needle
 
 Mini dependency injection framework using the ES stage 3 decorators.
 
