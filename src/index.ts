@@ -1,4 +1,8 @@
-import { Container, Injectable, createInterfaceId } from './dependency';
+import { Container, Injectable, brandInstance, createInterfaceId } from './dependency';
+
+interface Logger {
+  log(...args: unknown[]): void;
+}
 
 interface A {
   field: string;
@@ -12,6 +16,7 @@ interface C {
   world(): string;
 }
 
+const Logger = createInterfaceId<Logger>('Logger');
 const A = createInterfaceId<A>('A');
 const B = createInterfaceId<B>('B');
 const C = createInterfaceId<C>('C');
@@ -45,15 +50,21 @@ class CImpl implements C {
   }
 
   world() {
-    return `C.world says A.field = ${this.#a}, B.hello = ${this.#b.hello()}`;
+    return `C.world says A.field = ${this.#a.field}, B.hello = ${this.#b.hello()}`;
   }
 }
 
 const container = new Container();
-container.init(AImpl, BImpl, CImpl);
+container.instantiate(AImpl, BImpl, CImpl);
+
+const customLogger: Logger = {
+  log: (...args) => console.log('custom logger', ...args),
+};
+
+container.addInstances(brandInstance(Logger, customLogger));
 
 const b = container.get(B);
 const c = container.get(C);
 
-console.log(b.hello());
-console.log(c.world());
+container.get(Logger).log(b.hello());
+container.get(Logger).log(c.world());

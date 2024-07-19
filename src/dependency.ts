@@ -96,7 +96,7 @@ const interfaceUsedOnlyOnce: Validator = (cwds, instanceIds) => {
 const dependenciesArePresent: Validator = (cwds, instanceIds) => {
   const allIds = new Set([...cwds.map((cwd) => cwd.id), ...instanceIds]);
   const cwsWithUnmetDeps = cwds.filter((cwd) => !cwd.dependencies.every((d) => allIds.has(d)));
-  if (cwsWithUnmetDeps.length == 0) {
+  if (cwsWithUnmetDeps.length === 0) {
     return;
   }
   const messages = cwsWithUnmetDeps.map((cwd) => {
@@ -120,6 +120,7 @@ const noCircularDependencies: Validator = (cwds, instanceIds) => {
 
     // we reference existing instance, there won't be circular dependency past this one because instances don't have any dependencies
     if (!cwd && instanceIds.includes(id)) {
+      inStack.delete(id);
       return false;
     }
 
@@ -196,7 +197,6 @@ export const brandInstance = <T extends object>(id: InterfaceId<T>, instance: T)
  * are initialized before the class itself.
  */
 export class Container {
-  #classes = new Map<string, ClassWithDependencies>();
   #instances = new Map<string, unknown>();
 
   /**
@@ -222,10 +222,10 @@ export class Container {
   }
 
   /**
-   * init accepts list of classes, validates that they can be managed by the container
+   * instantiate accepts list of classes, validates that they can be managed by the container
    * and then initialized them in such order that dependencies of a class are initialized before the class
    */
-  init(...classes: WithConstructor[]) {
+  instantiate(...classes: WithConstructor[]) {
     // ensure all classes have been decorated with @Injectable
     const undecorated = classes.filter((c) => !injectableMetadata.has(c)).map((c) => c.name);
     if (undecorated.length) {
@@ -241,15 +241,17 @@ export class Container {
 
     const validators: Validator[] = [interfaceUsedOnlyOnce, dependenciesArePresent, noCircularDependencies];
     validators.forEach((v) => v(classesWithDeps, Array.from(this.#instances.keys())));
+    const classesById = new Map<string, ClassWithDependencies>();
 
     // Index classes by their interface id
     classesWithDeps.forEach((cwd) => {
-      this.#classes.set(cwd.id, cwd);
+      classesById.set(cwd.id, cwd);
     });
 
     // Create instances in topological order
-    for (const cwd of sortDependencies(this.#classes)) {
+    for (const cwd of sortDependencies(classesById)) {
       const args = cwd.dependencies.map((dependencyId) => this.#instances.get(dependencyId));
+      // eslint-disable-next-line new-cap
       const instance = new cwd.cls(...args);
       this.#instances.set(cwd.id, instance);
     }

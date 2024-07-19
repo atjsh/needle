@@ -10,13 +10,12 @@ See the [src/index.ts](src/index.ts) for example usage and [src/dependency.ts](s
 - Works out-of-the-box with latest TypeScript and `esbuild`. No special build flags are necessary
 - Fully type safe - ensures that the decorated `Injectable` dependencies have correct type and constructor arguments match the dependences.
 
-
 ## Try it out
 
 1. Check out this repository.
 1. Make sure you use `asdf` to install the local `nodejs` version.
 1. Install dependencies (`npm i`)
-1. Run the example from `index.ts` with `npm run start` 
+1. Run the example from `index.ts` with `npm run start`
 
 ## Basic usage
 
@@ -65,7 +64,7 @@ Initialize container
 
 ```ts
 const container = new Container();
-container.init(AImpl, BImpl);
+container.instantiate(AImpl, BImpl);
 ```
 
 Retrieve dependency and use it
@@ -74,6 +73,26 @@ Retrieve dependency and use it
 const b = container.get(B);
 console.log(b.hello());
 ```
+
+## Initializing dependencies outside of the container
+
+Some classes might require objects that the container can't provide (sockets, io, legacy classes). For these classes, you can can create them outside of the container and add them using the `addInstances` method.
+
+```ts
+interface Logger {
+  log(...args: unknown[]): void;
+}
+
+const Logger = createInterfaceId<Logger>('Logger');
+
+const customLogger: Logger = {
+  log: (...args) => console.log('custom logger', ...args),
+};
+
+container.addInstances(brandInstance(Logger, customLogger));
+```
+
+After adding `Logger`, you can call `container.instantiate()` with any `Injectable` classes that need `Logger` in their constructor.
 
 ## Why didn't you decorate the constructor parameters
 

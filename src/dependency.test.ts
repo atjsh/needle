@@ -1,4 +1,10 @@
-import { BrandedInstance, Container, Injectable, brandInstance, createInterfaceId } from './dependency';
+import {
+  BrandedInstance,
+  Container,
+  Injectable,
+  brandInstance,
+  createInterfaceId,
+} from './dependency';
 
 describe('Container', () => {
   interface A {
@@ -36,6 +42,7 @@ describe('Container', () => {
   @Injectable(C, [A, B])
   class CImpl implements C {
     #a: A;
+
     #b: B;
 
     constructor(a: A, b: B) {
@@ -76,12 +83,21 @@ describe('Container', () => {
     });
   });
 
-  describe('init', () => {
-    it('can initialize three instances A,B,C', () => {
-      container.init(AImpl, BImpl, CImpl);
+  describe('instantiate', () => {
+    it('can instantiate three classes A,B,C', () => {
+      container.instantiate(AImpl, BImpl, CImpl);
 
       const cInstance = container.get(C);
       expect(cInstance.c()).toBe('C(B(a), a)');
+    });
+
+    it('instantiates dependencies in multiple instantiate calls', () => {
+      container.instantiate(AImpl);
+      // the order is important for this test
+      // we want to make sure that the stack in circular dependency discovery is being cleared
+      // to try why this order is necessary, remove the `inStack.delete()` from
+      // the `if (!cwd && instanceIds.includes(id))` condition in prod code
+      expect(() => container.instantiate(CImpl, BImpl)).not.toThrow();
     });
 
     it('detects duplicate ids', () => {
@@ -90,7 +106,7 @@ describe('Container', () => {
         a = () => 'hello';
       }
 
-      expect(() => container.init(AImpl, AImpl2)).toThrow(
+      expect(() => container.instantiate(AImpl, AImpl2)).toThrow(
         /The following interface IDs were used multiple times 'A' \(classes: AImpl,AImpl2\)/,
       );
     });
@@ -99,11 +115,13 @@ describe('Container', () => {
       const aInstance = new AImpl();
       const a = brandInstance(A, aInstance);
       container.addInstances(a);
-      expect(() => container.init(AImpl)).toThrow(/classes are clashing/);
+      expect(() => container.instantiate(AImpl)).toThrow(/classes are clashing/);
     });
 
     it('detects missing dependencies', () => {
-      expect(() => container.init(BImpl)).toThrow(/Class BImpl \(interface B\) depends on interfaces \[A]/);
+      expect(() => container.instantiate(BImpl)).toThrow(
+        /Class BImpl \(interface B\) depends on interfaces \[A]/,
+      );
     });
 
     it('it uses existing instances as dependencies', () => {
@@ -111,7 +129,7 @@ describe('Container', () => {
       const a = brandInstance(A, aInstance);
       container.addInstances(a);
 
-      container.init(BImpl);
+      container.instantiate(BImpl);
 
       expect(container.get(B).b()).toBe('B(a)');
     });
@@ -121,7 +139,9 @@ describe('Container', () => {
         a = () => 'hello';
       }
 
-      expect(() => container.init(AImpl2)).toThrow(/Classes \[AImpl2] are not decorated with @Injectable/);
+      expect(() => container.instantiate(AImpl2)).toThrow(
+        /Classes \[AImpl2] are not decorated with @Injectable/,
+      );
     });
 
     it('detects circular dependencies', () => {
@@ -130,24 +150,46 @@ describe('Container', () => {
         a = () => 'hello';
 
         constructor(c: C) {
+          // eslint-disable-next-line no-unused-expressions
           c;
         }
       }
 
-      expect(() => container.init(ACircular, BImpl, CImpl)).toThrow(
+      expect(() => container.instantiate(ACircular, BImpl, CImpl)).toThrow(
         /Circular dependency detected between interfaces \(A,C\), starting with 'A' \(class: ACircular\)./,
       );
+    });
+
+    // this test ensures that we don't store any references to the classes and we instantiate them only once
+    it('does not instantiate classes from previous instantiate call', () => {
+      let globCount = 0;
+
+      @Injectable(A, [])
+      class Counter implements A {
+        counter = globCount;
+
+        constructor() {
+          globCount++;
+        }
+
+        a = () => this.counter.toString();
+      }
+
+      container.instantiate(Counter);
+      container.instantiate(BImpl);
+
+      expect(container.get(A).a()).toBe('0');
     });
   });
 
   describe('get', () => {
     it('returns an instance of the interfaceId', () => {
-      container.init(AImpl);
+      container.instantiate(AImpl);
 
       expect(container.get(A)).toBeInstanceOf(AImpl);
     });
     it('throws an error for missing dependency', () => {
-      container.init();
+      container.instantiate();
 
       expect(() => container.get(A)).toThrow(/Instance for interface 'A' is not in the container/);
     });
